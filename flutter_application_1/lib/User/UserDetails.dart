@@ -6,6 +6,7 @@ import '../components/AppBottomNavigation.dart';
 import '../components/GymHeaderActions.dart';
 import '../components/GymMoreMenu.dart';
 import '../components/GymNotificationBell.dart';
+import 'UserForm.dart';
 
 class UserDetails extends StatefulWidget {
   final int userId;
@@ -22,6 +23,7 @@ class _UserDetailsState extends State<UserDetails> {
   List<dynamic> _cotisations = [];
   bool _isLoading = true;
   int _selectedTab = 0;
+  Map<String, dynamic>? _currentUser;
 
   @override
   void initState() {
@@ -37,11 +39,17 @@ class _UserDetailsState extends State<UserDetails> {
         userResponse,
         abonnementsResponse,
         cotisationsResponse,
+        meResponse,
       ] = await Future.wait([
         ApiService().get('${ApiEndpoints.users}/${widget.userId}'),
         ApiService().get(ApiEndpoints.abonnements),
         ApiService().get(ApiEndpoints.userCotisations(widget.userId)),
+        ApiService().get(ApiEndpoints.userMe),
       ]);
+
+      if (meResponse.statusCode == 200) {
+        _currentUser = jsonDecode(meResponse.body);
+      }
 
       if (userResponse.statusCode == 200) {
         setState(() {
@@ -148,6 +156,26 @@ class _UserDetailsState extends State<UserDetails> {
     }
   }
 
+  bool get _hasMembershipDetails => _user?['role'] == 'MEMBRE';
+  bool get _canEdit =>
+      _currentUser?['role'] == 'ADMIN' || _currentUser?['id'] == widget.userId;
+  bool get _canDelete =>
+      _currentUser?['role'] == 'ADMIN' && _currentUser?['id'] != widget.userId;
+
+  Future<void> _editUser() async {
+    if (_user == null || !_canEdit) return;
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => UserForm(
+          user: _user,
+          isSelfProfile: _currentUser?['id'] == widget.userId,
+        ),
+      ),
+    );
+    if (result == true) await _fetchDetails();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -164,15 +192,19 @@ class _UserDetailsState extends State<UserDetails> {
           : _user == null
           ? const Center(child: Text('Utilisateur non trouvé'))
           : DefaultTabController(
-              length: 3,
+              length: _hasMembershipDetails ? 3 : 2,
               child: Column(
                 children: [
                   _buildProfileHeader(),
                   TabBar(
-                    tabs: const [
-                      Tab(text: 'Info', icon: Icon(Icons.info)),
-                      Tab(text: 'Abonnements', icon: Icon(Icons.subscriptions)),
-                      Tab(text: 'Cotisations', icon: Icon(Icons.payment)),
+                    tabs: [
+                      const Tab(text: 'Info', icon: Icon(Icons.info)),
+                      if (_hasMembershipDetails)
+                        const Tab(
+                          text: 'Abonnements',
+                          icon: Icon(Icons.subscriptions),
+                        ),
+                      const Tab(text: 'Cotisations', icon: Icon(Icons.payment)),
                     ],
                     onTap: (index) => setState(() => _selectedTab = index),
                   ),
@@ -181,7 +213,7 @@ class _UserDetailsState extends State<UserDetails> {
                       index: _selectedTab,
                       children: [
                         _buildInfoTab(),
-                        _buildAbonnementsTab(),
+                        if (_hasMembershipDetails) _buildAbonnementsTab(),
                         _buildCotisationsTab(),
                       ],
                     ),
@@ -264,19 +296,21 @@ class _UserDetailsState extends State<UserDetails> {
                 _user!['genre'] == 'HOMME' ? 'Homme' : 'Femme',
                 Icons.person,
               ),
-              _buildInfoRow(
-                'Frais inscription',
-                '${_user!['frais_inscription'] ?? 0} FCFA',
-                Icons.money,
-              ),
-              _buildInfoRow(
-                'Frais payé',
-                _user!['frais_inscription_payer'] == true ? 'Oui' : 'Non',
-                Icons.check_circle,
-                color: _user!['frais_inscription_payer'] == true
-                    ? Colors.green
-                    : Colors.red,
-              ),
+              if (_hasMembershipDetails) ...[
+                _buildInfoRow(
+                  'Frais inscription',
+                  '${_user!['frais_inscription'] ?? 0} FCFA',
+                  Icons.money,
+                ),
+                _buildInfoRow(
+                  'Frais payé',
+                  _user!['frais_inscription_payer'] == true ? 'Oui' : 'Non',
+                  Icons.check_circle,
+                  color: _user!['frais_inscription_payer'] == true
+                      ? Colors.green
+                      : Colors.red,
+                ),
+              ],
               const Divider(height: 32),
               const Text(
                 'Salles associées',
@@ -291,15 +325,33 @@ class _UserDetailsState extends State<UserDetails> {
                 ),
               ),
               const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _deleteUser,
-                  icon: const Icon(Icons.delete),
-                  label: const Text('Supprimer ce membre'),
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+              if (_canEdit)
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _editUser,
+                    icon: const Icon(Icons.edit),
+                    label: Text(
+                      _currentUser?['id'] == widget.userId
+                          ? 'Modifier mon profil'
+                          : 'Modifier ce membre',
+                    ),
+                  ),
                 ),
-              ),
+              if (_canDelete) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _deleteUser,
+                    icon: const Icon(Icons.delete),
+                    label: const Text('Supprimer ce membre'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

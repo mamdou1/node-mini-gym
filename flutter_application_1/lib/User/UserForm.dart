@@ -8,8 +8,9 @@ import '../Api/ApiService.dart';
 
 class UserForm extends StatefulWidget {
   final Map<String, dynamic>? user;
+  final bool isSelfProfile;
 
-  const UserForm({super.key, this.user});
+  const UserForm({super.key, this.user, this.isSelfProfile = false});
 
   @override
   State<UserForm> createState() => _UserFormState();
@@ -37,7 +38,7 @@ class _UserFormState extends State<UserForm> {
   bool _isLoading = true;
   bool _isSubmitting = false;
 
-  final List<String> _roles = ['MEMBRE', 'MEMBRE_AUTHORIZE', 'COACH'];
+  final List<String> _roles = ['ADMIN', 'MEMBRE', 'MEMBRE_AUTHORIZE', 'COACH'];
   final List<String> _genres = ['HOMME', 'FEMME'];
 
   @override
@@ -61,6 +62,9 @@ class _UserFormState extends State<UserForm> {
     _selectedGenre = widget.user!['genre'];
     _selectedModePaiement = widget.user!['mode_paiement_id'];
     _fraisInscription = widget.user!['frais_inscription']?.toDouble() ?? 0;
+    _selectedGyms = (widget.user!['gyms'] as List? ?? [])
+        .map<int>((gym) => gym['id'] as int)
+        .toList();
   }
 
   Future<void> _loadData() async {
@@ -111,9 +115,15 @@ class _UserFormState extends State<UserForm> {
     setState(() => _isSubmitting = true);
 
     try {
+      final isEditing = widget.user != null;
+      final endpoint = !isEditing
+          ? ApiEndpoints.users
+          : widget.isSelfProfile
+          ? ApiEndpoints.updateOwnProfile(widget.user!['id'] as int)
+          : ApiEndpoints.updateUserByAdmin(widget.user!['id'] as int);
       final request = http.MultipartRequest(
-        'POST',
-        Uri.parse(ApiEndpoints.users),
+        isEditing ? 'PUT' : 'POST',
+        Uri.parse(endpoint),
       );
 
       final token = ApiService().accessToken;
@@ -125,16 +135,18 @@ class _UserFormState extends State<UserForm> {
       request.fields['telephone'] = _telephoneController.text.trim();
       request.fields['adresse'] = _adresseController.text.trim();
       request.fields['username'] = _pseudonymeController.text.trim();
-      request.fields['role'] = _selectedRole!;
+      if (!widget.isSelfProfile) request.fields['role'] = _selectedRole!;
       if (_selectedGenre != null) request.fields['genre'] = _selectedGenre!;
-      if (_selectedRole == 'MEMBRE' && _selectedModePaiement != null)
+      if (_selectedRole == 'MEMBRE' && _selectedModePaiement != null) {
         request.fields['mode_paiement'] = _selectedModePaiement.toString();
+      }
       if (_selectedRole == 'MEMBRE') {
         request.fields['description'] = _descriptionController.text.trim();
         request.fields['frais_inscription'] = _fraisInscription.toString();
       }
-      if (_selectedGyms.isNotEmpty)
+      if (!widget.isSelfProfile && _selectedGyms.isNotEmpty) {
         request.fields['gyms'] = jsonEncode(_selectedGyms);
+      }
 
       if (_photoProfil != null) {
         request.files.add(
@@ -144,11 +156,18 @@ class _UserFormState extends State<UserForm> {
 
       final response = await request.send();
       final responseBody = await response.stream.bytesToString();
+      if (!mounted) return;
 
       if (response.statusCode == 200) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Utilisateur créé avec succès')),
+            SnackBar(
+              content: Text(
+                isEditing
+                    ? 'Profil modifié avec succès'
+                    : 'Utilisateur créé avec succès',
+              ),
+            ),
           );
           Navigator.pop(context, true);
         }
@@ -159,6 +178,7 @@ class _UserFormState extends State<UserForm> {
         ).showSnackBar(SnackBar(content: Text(error['message'] ?? 'Erreur')));
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Erreur: $e')));
@@ -254,31 +274,32 @@ class _UserFormState extends State<UserForm> {
                       required: false,
                     ),
 
-                    DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(
-                        labelText: 'Rôle',
-                        border: OutlineInputBorder(),
+                    if (!widget.isSelfProfile)
+                      DropdownButtonFormField<String>(
+                        decoration: const InputDecoration(
+                          labelText: 'Rôle',
+                          border: OutlineInputBorder(),
+                        ),
+                        value: _selectedRole,
+                        items: _roles
+                            .map(
+                              (role) => DropdownMenuItem(
+                                value: role,
+                                child: Text(_getRoleText(role)),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) => setState(() {
+                          _selectedRole = value;
+                          if (value != 'MEMBRE') {
+                            _selectedModePaiement = null;
+                            _descriptionController.clear();
+                          }
+                        }),
+                        validator: (value) =>
+                            value == null ? 'Rôle requis' : null,
                       ),
-                      value: _selectedRole,
-                      items: _roles
-                          .map(
-                            (role) => DropdownMenuItem(
-                              value: role,
-                              child: Text(_getRoleText(role)),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) => setState(() {
-                        _selectedRole = value;
-                        if (value != 'MEMBRE') {
-                          _selectedModePaiement = null;
-                          _descriptionController.clear();
-                        }
-                      }),
-                      validator: (value) =>
-                          value == null ? 'Rôle requis' : null,
-                    ),
-                    const SizedBox(height: 16),
+                    if (!widget.isSelfProfile) const SizedBox(height: 16),
 
                     DropdownButtonFormField<String>(
                       decoration: const InputDecoration(
@@ -338,26 +359,27 @@ class _UserFormState extends State<UserForm> {
                       const SizedBox(height: 16),
                     ],
 
-                    DropdownButtonFormField<int>(
-                      decoration: const InputDecoration(
-                        labelText: 'Salle (optionnel)',
-                        border: OutlineInputBorder(),
+                    if (!widget.isSelfProfile)
+                      DropdownButtonFormField<int>(
+                        decoration: const InputDecoration(
+                          labelText: 'Salle (optionnel)',
+                          border: OutlineInputBorder(),
+                        ),
+                        value: _selectedGyms.isNotEmpty
+                            ? _selectedGyms.first
+                            : null,
+                        items: _gyms
+                            .map(
+                              (gym) => DropdownMenuItem<int>(
+                                value: gym['id'] as int,
+                                child: Text(gym['nom']),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) => setState(
+                          () => _selectedGyms = value != null ? [value] : [],
+                        ),
                       ),
-                      value: _selectedGyms.isNotEmpty
-                          ? _selectedGyms.first
-                          : null,
-                      items: _gyms
-                          .map(
-                            (gym) => DropdownMenuItem<int>(
-                              value: gym['id'] as int,
-                              child: Text(gym['nom']),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) => setState(
-                        () => _selectedGyms = value != null ? [value] : [],
-                      ),
-                    ),
                     const SizedBox(height: 32),
 
                     ElevatedButton(
@@ -367,9 +389,11 @@ class _UserFormState extends State<UserForm> {
                       ),
                       child: _isSubmitting
                           ? const CircularProgressIndicator()
-                          : const Text(
-                              'Créer l\'utilisateur',
-                              style: TextStyle(fontSize: 16),
+                          : Text(
+                              widget.user == null
+                                  ? 'Créer l\'utilisateur'
+                                  : 'Enregistrer les modifications',
+                              style: const TextStyle(fontSize: 16),
                             ),
                     ),
                   ],

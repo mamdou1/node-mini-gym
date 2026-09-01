@@ -37,6 +37,19 @@ async function generateUniqueUsername(nom, telephone, excludeUserId = null) {
   return username;
 }
 
+function parseGymIds(gyms) {
+  if (!gyms) return [];
+  if (Array.isArray(gyms)) return gyms.map(Number).filter(Number.isInteger);
+  try {
+    const parsed = JSON.parse(gyms);
+    return Array.isArray(parsed)
+      ? parsed.map(Number).filter(Number.isInteger)
+      : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 exports.createUser = async (req, res) => {
   try {
     if (req.user.role !== "ADMIN") {
@@ -137,8 +150,9 @@ exports.createUser = async (req, res) => {
       photo_profil,
     });
 
-    if (gyms && gyms.length > 0) {
-      await newUser.addGyms(gyms);
+    const gymIds = parseGymIds(gyms);
+    if (gymIds.length > 0) {
+      await newUser.addGyms(gymIds);
     } else if (adminGym) {
       await newUser.addGym(adminGym);
     }
@@ -173,11 +187,12 @@ exports.getUsers = async (req, res) => {
     }
 
     const users = await User.findAll({
+      attributes: { exclude: ["password"] },
       include: [
         {
           model: Gym,
           as: "gyms",
-          attributes: ["nom", "adresse", "telephone"],
+          attributes: ["id", "nom", "adresse", "telephone"],
           through: { attributes: [] },
         },
       ],
@@ -194,11 +209,12 @@ exports.getUsers = async (req, res) => {
 exports.getUsersById = async (req, res) => {
   try {
     const user = await User.findByPk(req.params.id, {
+      attributes: { exclude: ["password"] },
       include: [
         {
           model: Gym,
           as: "gyms",
-          attributes: ["nom", "adresse"],
+          attributes: ["id", "nom", "adresse"],
           through: { attributes: [] },
         },
         {
@@ -222,6 +238,12 @@ exports.getUsersById = async (req, res) => {
 
 exports.updateUserProfil = async (req, res) => {
   try {
+    if (Number(req.params.id) !== Number(req.user._id)) {
+      return res.status(403).json({
+        message: "Vous ne pouvez modifier que votre propre profil.",
+      });
+    }
+
     const user = await User.findByPk(req.params.id);
     if (!user) {
       return res.status(404).json({ message: "Utilisateur non trouvé" });
@@ -236,6 +258,8 @@ exports.updateUserProfil = async (req, res) => {
       password,
       mode_paiement,
       username,
+      genre,
+      description,
     } = req.body;
 
     if (
@@ -247,6 +271,8 @@ exports.updateUserProfil = async (req, res) => {
       !password &&
       !mode_paiement &&
       !username &&
+      !genre &&
+      description === undefined &&
       !req.file
     ) {
       return res
@@ -274,6 +300,8 @@ exports.updateUserProfil = async (req, res) => {
     if (email) user.email = email;
     if (prenom) user.prenom = prenom;
     if (adresse) user.adresse = adresse;
+    if (genre) user.genre = genre;
+    if (description !== undefined) user.description = description || null;
     if (password) user.password = await bcrypt.hash(password, 10);
     if (mode_paiement) {
       const mode = await ModePaiement.findByPk(mode_paiement);
@@ -334,6 +362,9 @@ exports.updatUserByAdmin = async (req, res) => {
       mode_paiement,
       gyms,
       username,
+      genre,
+      description,
+      frais_inscription,
     } = req.body;
 
     if (
@@ -347,6 +378,9 @@ exports.updatUserByAdmin = async (req, res) => {
       !mode_paiement &&
       !gyms &&
       !username &&
+      !genre &&
+      description === undefined &&
+      frais_inscription === undefined &&
       !req.file
     ) {
       return res
@@ -390,6 +424,30 @@ exports.updatUserByAdmin = async (req, res) => {
     if (email) user.email = email;
     if (prenom) user.prenom = prenom;
     if (adresse) user.adresse = adresse;
+    if (genre) user.genre = genre;
+    if (description !== undefined) user.description = description || null;
+    if (frais_inscription !== undefined) {
+      user.frais_inscription = Number(frais_inscription) || 0;
+    }
+
+    if (email && email !== user.email) {
+      const existingEmail = await User.findOne({
+        where: { email, id: { [Op.ne]: user.id } },
+      });
+      if (existingEmail) {
+        return res.status(400).json({ message: "Cet email est déjà utilisé." });
+      }
+    }
+    if (telephone && telephone !== user.telephone) {
+      const existingPhone = await User.findOne({
+        where: { telephone, id: { [Op.ne]: user.id } },
+      });
+      if (existingPhone) {
+        return res.status(400).json({
+          message: "Ce numéro de téléphone est déjà utilisé.",
+        });
+      }
+    }
     if (role) user.role = role;
     if (password) {
       user.password = await bcrypt.hash(password, 10);
@@ -419,7 +477,7 @@ exports.updatUserByAdmin = async (req, res) => {
     await user.save();
 
     if (gyms) {
-      await user.setGyms(gyms);
+      await user.setGyms(parseGymIds(gyms));
     }
 
     const userWithoutPassword = user.toJSON();

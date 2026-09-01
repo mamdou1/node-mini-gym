@@ -34,6 +34,7 @@ router.get("/:id", verifyToken, getUsersById);
 router.put(
   "/update-by-admin/:id",
   verifyToken,
+  authorizeRoles("ADMIN"),
   upload.single("photoProfil"),
   updatUserByAdmin
 );

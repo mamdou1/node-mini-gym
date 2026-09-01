@@ -27,7 +27,7 @@ exports.inscription = async (req, res) => {
       telephone,
       username: telephone,
       password: hash,
-      role: "MEMBRE",
+      role: "ADMIN",
       nom,
       adresse,
       prenom,

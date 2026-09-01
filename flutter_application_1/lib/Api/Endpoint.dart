@@ -22,6 +22,9 @@ class ApiEndpoints {
   static const String users = '$baseUrl/user';
   static const String totalMembres = '$baseUrl/user/totalMembre';
   static const String userMe = '$baseUrl/user/me';
+  static String updateOwnProfile(int id) => '$baseUrl/user/update-profil/$id';
+  static String updateUserByAdmin(int id) =>
+      '$baseUrl/user/update-by-admin/$id';
 
   // Abonnement
   static const String abonnements = '$baseUrl/abonnement';
