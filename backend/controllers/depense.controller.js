@@ -1,15 +1,5 @@
-/**
- * controllers/depense.controller.js
- *
- * Gestion des dépenses de la salle
- * - CRUD complet
- * - Notification lors de la création
- */
-
-const Depense = require("../models/depense.model");
-const ModePaiement = require("../models/ModePaiement.model");
-const Type = require("../models/type.model");
-const Notification = require("./notification.controller").createNotification;
+const { Depense, ModePaiement, Type, User, Gym } = require("../models");
+const { createNotification } = require("./notification.controller");
 
 /**
  * Créer une dépense (ADMIN)
@@ -21,51 +11,67 @@ exports.createDepense = async (req, res) => {
     }
 
     const { type, mode_paiement, description, montant } = req.body;
-
     if (!type || !mode_paiement || !montant) {
       return res.status(400).json({ message: "Champs requis manquants." });
     }
 
-    // Vérifier si le mode de paiement existe par ID
-    const modePaiementExiste = await ModePaiement.findById(mode_paiement);
+    const modePaiementExiste = await ModePaiement.findByPk(mode_paiement);
     if (!modePaiementExiste) {
       return res.status(400).json({ message: "Mode de paiement invalide." });
     }
 
-    // Vérifier si le type de dépense existe par ID
-    const typeDepenseExiste = await Type.findById(type);
+    const typeDepenseExiste = await Type.findByPk(type);
     if (!typeDepenseExiste) {
       return res.status(400).json({ message: "Type de dépense invalide." });
     }
 
-    const adminGym = req.user.gyms;
-
-    const depense = await Depense.create({
-      type,
-      description,
-      montant,
-      mode_paiement, // ✅ ID du ModePaiement
-      enregistrerPar: req.user._id,
-      gym: adminGym,
-    });
-
-    // Notification
-    if (typeof Notification === "function") {
-      await Notification({
-        titre: "Nouvelle dépense enregistrée",
-        contenu: `Une dépense "${typeDepenseExiste.nom}" de ${montant} FCFA a été enregistrée.`,
-        destinataire: req.user._id,
-        gym: adminGym,
-        type: "DEPENSE",
-        context: "CREATION",
-      });
+    const adminGym = req.user.gyms?.[0];
+    if (!adminGym) {
+      return res.status(400).json({ message: "Aucun gym lié à cet admin." });
     }
 
-    const depensePopulee = await Depense.findById(depense._id)
-      .populate("enregistrerPar", "nom prenom email")
-      .populate("gym", "nom adresse")
-      .populate("mode_paiement", "nom")
-      .populate("type", "nom");
+    const depense = await Depense.create({
+      type_id: type,
+      description,
+      montant,
+      mode_paiement_id: mode_paiement,
+      enregistrer_par: req.user._id,
+      gym_id: adminGym,
+    });
+
+    await createNotification({
+      titre: "Nouvelle dépense enregistrée",
+      contenu: `Une dépense "${typeDepenseExiste.nom}" de ${montant} FCFA a été enregistrée.`,
+      destinataire: req.user._id,
+      gym: adminGym,
+      type: "DEPENSE",
+      context: "CREATION",
+    });
+
+    const depensePopulee = await Depense.findByPk(depense.id, {
+      include: [
+        {
+          model: User,
+          as: "enregistreur",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+        {
+          model: ModePaiement,
+          as: "mode_paiement",
+          attributes: ["nom"],
+        },
+        {
+          model: Type,
+          as: "type",
+          attributes: ["nom"],
+        },
+      ],
+    });
 
     res.status(201).json({ message: "Dépense créée", depense: depensePopulee });
   } catch (error) {
@@ -75,20 +81,40 @@ exports.createDepense = async (req, res) => {
       .json({ message: "Erreur création dépense", error: error.message });
   }
 };
+
 /**
  * Lire toutes les dépenses (ADMIN, RECEPTIONNISTE)
  */
 exports.getAllDepenses = async (req, res) => {
   try {
-    if (!["ADMIN", "RECEPTIONNISTE"].includes(req.user.role))
+    if (!["ADMIN", "MEMBRE_AUTHORIZE"].includes(req.user.role))
       return res.status(403).json({ message: "Accès refusé." });
 
-    const depenses = await Depense.find()
-      .populate("enregistrerPar", "nom prenom email")
-      .populate("gym", "nom adresse")
-      .populate("mode_paiement", "nom")
-      .populate("type", "nom")
-      .sort({ createdAt: -1 }); // Tri par date de création décroissante
+    const depenses = await Depense.findAll({
+      include: [
+        {
+          model: User,
+          as: "enregistreur",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+        {
+          model: ModePaiement,
+          as: "mode_paiement",
+          attributes: ["nom"],
+        },
+        {
+          model: Type,
+          as: "type",
+          attributes: ["nom"],
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
 
     res.status(200).json(depenses);
   } catch (error) {
@@ -109,42 +135,56 @@ exports.updateDepense = async (req, res) => {
     }
 
     const { type, mode_paiement, description, montant } = req.body;
-
-    const depenseExistante = await Depense.findById(req.params.id);
+    const depenseExistante = await Depense.findByPk(req.params.id);
     if (!depenseExistante) {
       return res.status(404).json({ message: "Dépense introuvable." });
     }
 
-    // Vérifier si le mode de paiement existe par ID
     if (mode_paiement) {
-      const modePaiementExiste = await ModePaiement.findById(mode_paiement);
+      const modePaiementExiste = await ModePaiement.findByPk(mode_paiement);
       if (!modePaiementExiste) {
         return res.status(400).json({ message: "Mode de paiement invalide." });
       }
+      depenseExistante.mode_paiement_id = mode_paiement;
     }
 
-    // Vérifier si le type de dépense existe par ID
     if (type) {
-      const typeExiste = await Type.findById(type);
+      const typeExiste = await Type.findByPk(type);
       if (!typeExiste) {
-        return res.status(400).json({ message: "Type de dépense invalid." });
+        return res.status(400).json({ message: "Type de dépense invalide." });
       }
+      depenseExistante.type_id = type;
     }
 
-    const updates = {};
-    if (type) updates.type = type;
-    if (description) updates.description = description;
-    if (montant) updates.montant = montant;
-    if (mode_paiement) updates.mode_paiement = mode_paiement;
+    if (description) depenseExistante.description = description;
+    if (montant) depenseExistante.montant = montant;
 
-    const depense = await Depense.findByIdAndUpdate(req.params.id, updates, {
-      new: true,
-      runValidators: true,
-    })
-      .populate("enregistrerPar", "nom prenom email")
-      .populate("gym", "nom adresse")
-      .populate("type", "nom") // ✅ pour afficher le nom du mode
-      .populate("mode_paiement", "nom"); // ✅ pour afficher le nom du mode
+    await depenseExistante.save();
+
+    const depense = await Depense.findByPk(depenseExistante.id, {
+      include: [
+        {
+          model: User,
+          as: "enregistreur",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+        {
+          model: ModePaiement,
+          as: "mode_paiement",
+          attributes: ["nom"],
+        },
+        {
+          model: Type,
+          as: "type",
+          attributes: ["nom"],
+        },
+      ],
+    });
 
     res.status(200).json({ message: "Dépense mise à jour", depense });
   } catch (error) {
@@ -154,16 +194,36 @@ exports.updateDepense = async (req, res) => {
       .json({ message: "Erreur mise à jour dépense", error: error.message });
   }
 };
+
 /**
  * Lire une dépense par ID
  */
 exports.getDepenseById = async (req, res) => {
   try {
-    const depense = await Depense.findById(req.params.id)
-      .populate("enregistrerPar", "nom prenom email")
-      .populate("gym", "nom adresse")
-      .populate("type", "nom")
-      .populate("mode_paiement", "nom");
+    const depense = await Depense.findByPk(req.params.id, {
+      include: [
+        {
+          model: User,
+          as: "enregistreur",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+        {
+          model: Type,
+          as: "type",
+          attributes: ["nom"],
+        },
+        {
+          model: ModePaiement,
+          as: "mode_paiement",
+          attributes: ["nom"],
+        },
+      ],
+    });
 
     if (!depense)
       return res.status(404).json({ message: "Dépense introuvable." });
@@ -185,8 +245,10 @@ exports.deleteDepense = async (req, res) => {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès refusé." });
 
-    const depense = await Depense.findByIdAndDelete(req.params.id);
-    if (!depense)
+    const deleted = await Depense.destroy({
+      where: { id: req.params.id },
+    });
+    if (!deleted)
       return res.status(404).json({ message: "Dépense introuvable." });
 
     res.status(200).json({ message: "Dépense supprimée." });
@@ -200,11 +262,8 @@ exports.deleteDepense = async (req, res) => {
 
 exports.DepenseTotal = async (req, res) => {
   try {
-    const result = await Depense.aggregate([
-      { $group: { _id: null, total: { $sum: "$montant" } } },
-    ]);
-    const totalDepense = result[0]?.total || 0;
-    res.status(200).json({ totalDepense });
+    const totalDepense = await Depense.sum("montant");
+    res.status(200).json({ totalDepense: totalDepense || 0 });
   } catch (err) {
     res
       .status(500)

@@ -1,5 +1,4 @@
-const Gym = require("../models/gym.model");
-const User = require("../models/user.model");
+const { Gym, User } = require("../models");
 
 /**
  * ✅ Créer un gym (ADMIN uniquement)
@@ -12,7 +11,16 @@ exports.createGym = async (req, res) => {
       });
     }
 
-    const gym = await Gym.create(req.body);
+    if (!req.body.nom?.trim()) {
+      return res.status(400).json({ message: "Le nom de la salle est requis." });
+    }
+    const gym = await Gym.create({
+      nom: req.body.nom.trim(),
+      adresse: req.body.adresse || "Non renseignée",
+      telephone: req.body.telephone || "Non renseigné",
+    });
+    const admin = await User.findByPk(req.user._id);
+    if (admin) await admin.addGym(gym);
     res.status(201).json({ message: "Salle créée avec succès", gym });
   } catch (error) {
     res.status(500).json({
@@ -27,10 +35,16 @@ exports.createGym = async (req, res) => {
  */
 exports.getGyms = async (req, res) => {
   try {
-    const gyms = await Gym.find().populate(
-      "users",
-      "nom prenom email telephone role"
-    );
+    const gyms = await Gym.findAll({
+      include: [
+        {
+          model: User,
+          as: "users",
+          attributes: ["nom", "prenom", "email", "telephone", "role"],
+          through: { attributes: [] },
+        },
+      ],
+    });
     res.status(200).json(gyms);
   } catch (error) {
     res.status(500).json({
@@ -45,10 +59,16 @@ exports.getGyms = async (req, res) => {
  */
 exports.getGymById = async (req, res) => {
   try {
-    const gym = await Gym.findById(req.params.id).populate(
-      "users",
-      "nom prenom email telephone role"
-    );
+    const gym = await Gym.findByPk(req.params.id, {
+      include: [
+        {
+          model: User,
+          as: "users",
+          attributes: ["nom", "prenom", "email", "telephone", "role"],
+          through: { attributes: [] },
+        },
+      ],
+    });
     if (!gym) return res.status(404).json({ message: "Salle non trouvée" });
 
     res.status(200).json(gym);
@@ -71,11 +91,10 @@ exports.updateGym = async (req, res) => {
         .json({ message: "Seul un admin peut modifier une salle." });
     }
 
-    const gym = await Gym.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-    });
+    const gym = await Gym.findByPk(req.params.id);
     if (!gym) return res.status(404).json({ message: "Salle non trouvée" });
 
+    await gym.update(req.body);
     res.status(200).json({ message: "Salle mise à jour avec succès", gym });
   } catch (error) {
     res.status(500).json({
@@ -96,9 +115,10 @@ exports.deleteGym = async (req, res) => {
         .json({ message: "Seul un admin peut supprimer une salle." });
     }
 
-    const gym = await Gym.findByIdAndDelete(req.params.id);
+    const gym = await Gym.findByPk(req.params.id);
     if (!gym) return res.status(404).json({ message: "Salle non trouvée" });
 
+    await gym.destroy();
     res.status(200).json({ message: "Salle supprimée avec succès" });
   } catch (error) {
     res.status(500).json({

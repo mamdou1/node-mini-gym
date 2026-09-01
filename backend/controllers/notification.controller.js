@@ -1,9 +1,8 @@
-const Notification = require("../models/notification.model");
+const { Notification, User, Gym } = require("../models");
 
 /**
  * Utilitaire pour créer une notification
  */
-
 exports.createNotification = async ({
   titre,
   contenu,
@@ -16,31 +15,47 @@ exports.createNotification = async ({
     return await Notification.create({
       titre,
       contenu,
-      destinataire,
-      gym,
+      destinataire_id: destinataire,
+      gym_id: gym,
       type_notification: type,
       context,
       date_envoi: new Date(),
-      estLu: false,
+      est_lu: false,
     });
   } catch (err) {
-    console.error("Erreur création notification: ", err.messsage);
+    console.error("Erreur création notification: ", err.message);
     throw err;
   }
 };
 
 /**
- * Lire toutes les notifications (ADMIN ou destinataire)
+ * Lire toutes les notifications (MEMBRE ou ADMIN)
  */
-
 exports.getAllNotifications = async (req, res) => {
   try {
-    let filter = {};
-    if (req.user.role !== "MEMBRE") filter.destinataire = req.user._id;
-    const notifications = await Notification.find(filter)
-      .populate("destinataire", "nom prenom email")
-      .populate("gym", "nom adresse")
-      .sort({ date_envoi: -1 }); // Correction: chainez les méthodes correctement
+    const filter = {};
+    if (req.user.role === "MEMBRE") {
+      filter.destinataire_id = req.user._id;
+    } else if (req.user.gyms?.[0]) {
+      filter.gym_id = req.user.gyms[0];
+    }
+
+    const notifications = await Notification.findAll({
+      where: filter,
+      include: [
+        {
+          model: User,
+          as: "destinataire",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+      ],
+      order: [["date_envoi", "DESC"]],
+    });
 
     res.status(200).json(notifications);
   } catch (err) {
@@ -53,40 +68,51 @@ exports.getAllNotifications = async (req, res) => {
 
 exports.getNotificationById = async (req, res) => {
   try {
-    const notif = await Notification.findById(req.params.id)
-      .populate("destinataire", "nom prenom email")
-      .populate("gym", "nom adresse");
+    const notif = await Notification.findByPk(req.params.id, {
+      include: [
+        {
+          model: User,
+          as: "destinataire",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+      ],
+    });
 
-    if (!notif) return res.status(404).json({ message: "Revenu introuvable." });
+    if (!notif)
+      return res.status(404).json({ message: "Notification introuvable." });
 
     res.status(200).json(notif);
   } catch (error) {
-    console.error("getRevenuById:", error);
-    res
-      .status(500)
-      .json({ message: "Erreur récupération revenu", error: error.message });
+    console.error("getNotificationById:", error);
+    res.status(500).json({
+      message: "Erreur récupération notification",
+      error: error.message,
+    });
   }
 };
 
 /**
  * Marquer notification comme lue
  */
-
 exports.markAsRead = async (req, res) => {
   try {
-    const notification = await Notification.findById(req.params.id);
+    const notification = await Notification.findByPk(req.params.id);
     if (!notification)
       return res.status(404).json({ message: "Notification introuvable." });
 
-    // MEMBRE ne peut marquer que ses notifications
     if (
       req.user.role === "MEMBRE" &&
-      notification.destinataire.toString() !== req.user._id.toString()
+      notification.destinataire_id !== req.user._id
     ) {
       return res.status(403).json({ message: "Accès refusé." });
     }
 
-    notification.estLu = true;
+    notification.est_lu = true;
     await notification.save();
 
     res
@@ -105,10 +131,14 @@ exports.deleteNotification = async (req, res) => {
   try {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès refusé." });
-    const notif = await Notification.findByIdAndDelete(req.params.id);
-    if (!notif)
+
+    const deleted = await Notification.destroy({
+      where: { id: req.params.id },
+    });
+    if (!deleted)
       return res.status(400).json({ message: "Notification introuvable" });
-    res.status(200).json({ message: "Notification supprimé" });
+
+    res.status(200).json({ message: "Notification supprimée" });
   } catch (err) {
     console.error("deleteNotification:", err);
     res.status(500).json({

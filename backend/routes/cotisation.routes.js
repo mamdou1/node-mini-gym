@@ -14,7 +14,7 @@ router.patch("/payer/:id", verifyToken, cotisationController.payerCotisation);
 router.get(
   "/",
   verifyToken,
-  authorizeRoles("ADMIN", "RECEPTIONNISTE"),
+  authorizeRoles("ADMIN", "MEMBRE_AUTHORIZE"),
   cotisationController.getAllCotisations
 );
 router.get("/:id", verifyToken, cotisationController.getCotisationById);

@@ -1,50 +1,6 @@
-/**
- * controllers/cotisation.controller.js
- *
- * Gestion des cotisations :
- * - createCotisation
- * - getAllCotisations
- * - getCotisationById
- * - payerCotisation
- * - getCotisationsByUser
- */
+const { Cotisation, User, Gym, ModePaiement } = require("../models");
+const { createNotification } = require("./notification.controller");
 
-const Cotisation = require("../models/cotisation.model");
-const User = require("../models/user.model");
-const Gym = require("../models/gym.model");
-const Notification = require("../models/notification.model");
-
-/**
- * Helper : créer notification
- */
-async function createNotification({
-  titre,
-  contenu,
-  destinataire,
-  gym,
-  type,
-  context,
-}) {
-  try {
-    await Notification.create({
-      titre,
-      contenu,
-      destinataire,
-      gym,
-      type_notification: type,
-      context,
-      date_envoi: new Date(),
-      estLu: false,
-    });
-  } catch (err) {
-    console.error("Erreur création notification :", err.message);
-  }
-}
-
-/**
- * Créer une cotisation (ADMIN)
- * body attendu : { membre, gym, titre, date_debut, date_fin, montant }
- */
 exports.createCotisation = async (req, res) => {
   try {
     if (req.user.role !== "ADMIN") {
@@ -67,44 +23,57 @@ exports.createCotisation = async (req, res) => {
       return res.status(400).json({ message: "Champs requis manquants." });
     }
 
-    const memberUser = await User.findById(membre);
+    const memberUser = await User.findByPk(membre);
     if (!memberUser)
       return res.status(404).json({ message: "Membre introuvable." });
 
-    const adminGym = req.user.gyms?.[0];
+    const modePaiementExiste = await ModePaiement.findByPk(mode_paiement);
+    if (!modePaiementExiste)
+      return res.status(400).json({ message: "Mode de paiement invalide." });
 
+    const adminGym = req.user.gyms?.[0];
     if (!adminGym) {
       return res.status(400).json({ message: "Aucun gym lié à cet admin." });
     }
 
-    const gymDoc = await Gym.findById(adminGym);
+    const gymDoc = await Gym.findByPk(adminGym);
     if (!gymDoc) return res.status(404).json({ message: "Gym introuvable." });
 
     const cotisation = await Cotisation.create({
-      membre,
-      admin: req.user._id,
-      gym: adminGym,
+      membre_id: membre,
+      admin_id: req.user._id,
+      gym_id: adminGym,
       titre,
       date_debut: new Date(date_debut),
       date_fin: new Date(date_fin),
       montant: Number(montant),
       montant_total: Number(montant),
       status: "NON_PAYER",
-      mode_paiement: "CASH",
+      mode_paiement_id: mode_paiement,
       date_payer: null,
     });
 
-    // Notification au membre
     await createNotification({
       titre: "Nouvelle cotisation",
       contenu: `Une nouvelle cotisation "${titre}" a été créée. Montant : ${montant}FCFA`,
       destinataire: membre,
-      gyms: adminGym,
+      gym: adminGym,
       type: "COTISATION",
       context: "CREATION",
     });
 
-    res.status(201).json({ message: "Cotisation créée", cotisation });
+    const populated = await Cotisation.findByPk(cotisation.id, {
+      include: [
+        { model: User, as: "membre", attributes: ["nom", "prenom", "email"] },
+        { model: User, as: "admin", attributes: ["nom", "prenom", "email"] },
+        { model: Gym, as: "gym", attributes: ["nom", "adresse"] },
+        { model: ModePaiement, as: "mode_paiement", attributes: ["nom"] },
+      ],
+    });
+
+    res
+      .status(201)
+      .json({ message: "Cotisation créée", cotisation: populated });
   } catch (error) {
     console.error("createCotisation:", error);
     res
@@ -113,21 +82,13 @@ exports.createCotisation = async (req, res) => {
   }
 };
 
-/**
- * Enregistrer le paiement d'une cotisation (ADMIN ou MEMBRE)
- * body attendu : { montant }
- */
 exports.payerCotisation = async (req, res) => {
   try {
-    const cotisation = await Cotisation.findById(req.params.id);
+    const cotisation = await Cotisation.findByPk(req.params.id);
     if (!cotisation)
       return res.status(404).json({ message: "Cotisation introuvable." });
 
-    // Vérification de droit
-    if (
-      req.user.role === "MEMBRE" &&
-      cotisation.membre.toString() !== req.user._id.toString()
-    ) {
+    if (req.user.role === "MEMBRE" && cotisation.membre_id !== req.user._id) {
       return res.status(403).json({
         message:
           "Accès refusé pour le role (MEMBRE) : vous ne pouvez payer que vos propres cotisations.",
@@ -144,12 +105,11 @@ exports.payerCotisation = async (req, res) => {
     cotisation.date_payer = new Date();
     await cotisation.save();
 
-    // Notification
     await createNotification({
       titre: "Paiement de cotisation",
       contenu: `Vous avez payé ${montant}€ pour la cotisation "${cotisation.titre}".`,
-      destinataire: cotisation.membre,
-      gym: cotisation.gym,
+      destinataire: cotisation.membre_id,
+      gym: cotisation.gym_id,
       type: "COTISATION",
       context: "PAIEMENT",
     });
@@ -163,19 +123,20 @@ exports.payerCotisation = async (req, res) => {
   }
 };
 
-/**
- * Récupérer toutes les cotisations (ADMIN, RECEPTIONNISTE)
- */
 exports.getAllCotisations = async (req, res) => {
   try {
-    if (!["ADMIN", "RECEPTIONNISTE"].includes(req.user.role)) {
+    if (!["ADMIN", "MEMBRE_AUTHORIZE"].includes(req.user.role)) {
       return res.status(403).json({ message: "Accès refusé." });
     }
 
-    const cotisations = await Cotisation.find()
-      .populate("membre", "nom prenom email")
-      .populate("admin", "nom prenom email")
-      .populate("gym", "nom adresse");
+    const cotisations = await Cotisation.findAll({
+      include: [
+        { model: User, as: "membre", attributes: ["nom", "prenom", "email"] },
+        { model: User, as: "admin", attributes: ["nom", "prenom", "email"] },
+        { model: Gym, as: "gym", attributes: ["nom", "adresse"] },
+        { model: ModePaiement, as: "mode_paiement", attributes: ["nom"] },
+      ],
+    });
 
     res.status(200).json(cotisations);
   } catch (error) {
@@ -187,24 +148,21 @@ exports.getAllCotisations = async (req, res) => {
   }
 };
 
-/**
- * Récupérer une cotisation par ID
- */
 exports.getCotisationById = async (req, res) => {
   try {
-    const cotisation = await Cotisation.findById(req.params.id)
-      .populate("membre", "nom prenom email")
-      .populate("enregistrePar", "nom prenom email")
-      .populate("gym", "nom adresse");
+    const cotisation = await Cotisation.findByPk(req.params.id, {
+      include: [
+        { model: User, as: "membre", attributes: ["nom", "prenom", "email"] },
+        { model: User, as: "admin", attributes: ["nom", "prenom", "email"] },
+        { model: Gym, as: "gym", attributes: ["nom", "adresse"] },
+        { model: ModePaiement, as: "mode_paiement", attributes: ["nom"] },
+      ],
+    });
 
     if (!cotisation)
       return res.status(404).json({ message: "Cotisation introuvable." });
 
-    // MEMBRE ne voit que ses propres cotisations
-    if (
-      req.user.role === "MEMBRE" &&
-      cotisation.membre._id.toString() !== req.user._id.toString()
-    ) {
+    if (req.user.role === "MEMBRE" && cotisation.membre_id !== req.user._id) {
       return res.status(403).json({ message: "Accès refusé." });
     }
 
@@ -218,21 +176,23 @@ exports.getCotisationById = async (req, res) => {
   }
 };
 
-/**
- * Récupérer toutes les cotisations d’un membre (MEMBRE ou ADMIN)
- */
 exports.getCotisationsByUser = async (req, res) => {
   try {
     const userId = req.params.userId;
 
-    if (req.user.role === "MEMBRE" && req.user._id.toString() !== userId) {
+    if (req.user.role === "MEMBRE" && req.user._id !== userId) {
       return res.status(403).json({ message: "Accès refusé." });
     }
 
-    const cotisations = await Cotisation.find({ membre: userId })
-      .populate("membre", "nom prenom email")
-      .populate("enregistrePar", "nom prenom email")
-      .populate("gym", "nom adresse");
+    const cotisations = await Cotisation.findAll({
+      where: { membre_id: userId },
+      include: [
+        { model: User, as: "membre", attributes: ["nom", "prenom", "email"] },
+        { model: User, as: "admin", attributes: ["nom", "prenom", "email"] },
+        { model: Gym, as: "gym", attributes: ["nom", "adresse"] },
+        { model: ModePaiement, as: "mode_paiement", attributes: ["nom"] },
+      ],
+    });
 
     res.status(200).json(cotisations);
   } catch (error) {

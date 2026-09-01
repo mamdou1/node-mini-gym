@@ -1,10 +1,27 @@
-const mongoose = require("mongoose");
+// models/Type.js
+module.exports = (sequelize, DataTypes) => {
+  const Type = sequelize.define(
+    "Type",
+    {
+      nom: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        unique: true,
+      },
+    },
+    {
+      tableName: "types",
+      timestamps: true,
+      underscored: true,
+    },
+  );
 
-const typeSchema = new mongoose.Schema(
-  {
-    nom: { type: String, required: true, unique: true },
-  },
-  { timestamps: true }
-);
+  Type.associate = (models) => {
+    Type.hasMany(models.Depense, {
+      foreignKey: "type_id",
+      as: "depenses",
+    });
+  };
 
-module.exports = mongoose.model("Type", typeSchema);
+  return Type;
+};

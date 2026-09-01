@@ -1,41 +1,65 @@
-const mongoose = require("mongoose");
+// models/Depense.js
+module.exports = (sequelize, DataTypes) => {
+  const Depense = sequelize.define(
+    "Depense",
+    {
+      description: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      montant: {
+        type: DataTypes.FLOAT,
+        allowNull: false,
+      },
 
-const DepenseSchema = new mongoose.Schema(
-  {
-    //titre: { type: String, required: true },
-    description: { type: String },
-    montant: { type: Number, required: true },
+      enregistrer_par: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
 
-    enregistrerPar: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User", // ADMIN qui enregistre la dépense
-      required: true,
+      gym_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      mode_paiement_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      type_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
     },
-
-    gym: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Gym",
-      required: true,
+    {
+      tableName: "depenses",
+      timestamps: true,
+      underscored: true,
     },
+  );
 
-    mode_paiement: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "ModePaiement",
-      require: true,
-    },
-    type: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Type",
-      require: true,
-    },
+  Depense.associate = (models) => {
+    Depense.belongsTo(models.User, {
+      foreignKey: "enregistrer_par",
+      as: "enregistreur",
+    });
 
-    // mode_paiement: {
-    //   type: String,
-    //   enum: ["CASH", "ORANGE_MONEY", "MOOV_MONEY", "WAVE", "SAMA_MONEY"],
-    //   default: "CASH",
-    // },
-  },
-  { timestamps: true }
-);
+    Depense.belongsTo(models.Gym, {
+      foreignKey: "gym_id",
+      as: "gym",
+    });
 
-module.exports = mongoose.model("Depense", DepenseSchema);
+    Depense.belongsTo(models.ModePaiement, {
+      foreignKey: "mode_paiement_id",
+      as: "mode_paiement",
+    });
+
+    Depense.belongsTo(models.Type, {
+      foreignKey: "type_id",
+      as: "type",
+    });
+  };
+
+  return Depense;
+};

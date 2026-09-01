@@ -1,4 +1,4 @@
-const ModePaiement = require("../models/ModePaiement.model");
+const { ModePaiement } = require("../models");
 
 // Créer un mode de paiement
 exports.createModePaiement = async (req, res) => {
@@ -15,7 +15,9 @@ exports.createModePaiement = async (req, res) => {
       return res.status(400).json({ message: "Nom requis" });
     }
 
-    const exist = await ModePaiement.findOne({ nom: nom.toUpperCase() });
+    const exist = await ModePaiement.findOne({
+      where: { nom: nom.toUpperCase() },
+    });
     if (exist) {
       return res.status(400).json({ message: "Ce mode existe déjà" });
     }
@@ -33,8 +35,8 @@ exports.createModePaiement = async (req, res) => {
 // Récupérer tous les modes de paiement
 exports.getModePaiement = async (req, res) => {
   try {
-    const modes = await ModePaiement.find();
-    res.status(200).json({ modes }); // ✅ renvoie { modes: [...] }
+    const modes = await ModePaiement.findAll();
+    res.status(200).json({ modes });
   } catch (err) {
     res.status(500).json({
       message: "Impossible de récupérer les modes de paiement",
@@ -46,11 +48,11 @@ exports.getModePaiement = async (req, res) => {
 // Récupérer un mode de paiement par ID
 exports.getByIdModePaiement = async (req, res) => {
   try {
-    const mode = await ModePaiement.findById(req.params.id);
+    const mode = await ModePaiement.findByPk(req.params.id);
     if (!mode) {
       return res.status(404).json({ message: "Mode non trouvé" });
     }
-    res.status(200).json({ mode }); // ✅ renvoie { mode: {...} }
+    res.status(200).json({ mode });
   } catch (err) {
     res.status(500).json({
       message: "Erreur récupération mode",

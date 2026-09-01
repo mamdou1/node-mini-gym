@@ -1,13 +1,41 @@
-const User = require("../models/user.model");
-const Gym = require("../models/gym.model");
 const bcrypt = require("bcryptjs");
-const { populate } = require("../models/notification.model");
-const { sendEmail } = require("../utils/email.utils");
 const jwt = require("jsonwebtoken");
+const { Op } = require("sequelize");
+const { User, Gym, ModePaiement } = require("../models");
+const { sendEmail } = require("../utils/email.utils");
 
-/**
- * ✅ Créer un utilisateur (par ADMIN)
- */
+async function getDefaultModePaiementId() {
+  let mode = await ModePaiement.findOne({ where: { nom: "CASH" } });
+  if (!mode) {
+    mode = await ModePaiement.create({ nom: "CASH" });
+  }
+  return mode.id;
+}
+
+function buildDefaultUsername(nom, telephone) {
+  const safeNom = nom
+    ? String(nom).trim().toLowerCase().replace(/\s+/g, "")
+    : "";
+  const cleanPhone = telephone ? String(telephone).replace(/\D/g, "") : "";
+  return `${safeNom}${cleanPhone.slice(0, 2)}`;
+}
+
+async function generateUniqueUsername(nom, telephone, excludeUserId = null) {
+  const baseUsername = buildDefaultUsername(nom, telephone);
+  let username = baseUsername;
+  let suffix = 1;
+  const where = {};
+  if (excludeUserId) {
+    where.id = { [Op.ne]: excludeUserId };
+  }
+
+  while (await User.findOne({ where: { ...where, username } })) {
+    username = `${baseUsername}${suffix}`;
+    suffix += 1;
+  }
+
+  return username;
+}
 
 exports.createUser = async (req, res) => {
   try {
@@ -27,11 +55,41 @@ exports.createUser = async (req, res) => {
       mode_paiement,
       role,
       frais_inscription,
+      description,
       gyms,
+      username,
     } = req.body;
 
+    const pseudonyme = username?.trim();
+    const normalizedRole = role || "MEMBRE";
+    if (!telephone) {
+      return res.status(400).json({ message: "Le téléphone est obligatoire." });
+    }
+    if (!pseudonyme && (!nom?.trim() || !prenom?.trim())) {
+      return res.status(400).json({
+        message: "Nom et prénom sont obligatoires sans pseudonyme.",
+      });
+    }
+    if (
+      normalizedRole === "MEMBRE" &&
+      (!mode_paiement || !description?.trim())
+    ) {
+      return res.status(400).json({
+        message:
+          "Le mode de paiement et la description sont obligatoires pour un membre.",
+      });
+    }
+
+    const existingUserConditions = [{ telephone }];
+    if (email) existingUserConditions.push({ email });
+    if (pseudonyme) {
+      existingUserConditions.push({ username: pseudonyme });
+    }
+
     const existingUser = await User.findOne({
-      $or: [{ email }, { telephone }],
+      where: {
+        [Op.or]: existingUserConditions,
+      },
     });
     if (existingUser) {
       return res.status(400).json({
@@ -39,54 +97,61 @@ exports.createUser = async (req, res) => {
       });
     }
 
-    // Générer mot de passe par défaut
+    const passwordPrefix = (pseudonyme || `${nom || "gm"}${prenom || "user"}`)
+      .replace(/\s/g, "")
+      .slice(0, 4)
+      .toLowerCase();
     const passwordGenerated =
-      nom.slice(0, 2).toLowerCase() +
-      prenom.slice(0, 2).toLowerCase() +
-      telephone.replace(/\D/g, "").slice(0, 4);
-
+      passwordPrefix + telephone.replace(/\D/g, "").slice(-4);
     const hashedPassword = await bcrypt.hash(passwordGenerated, 10);
     const adminGym = req.user.gyms?.[0];
+    const modePaiementId =
+      normalizedRole === "MEMBRE" ? Number(mode_paiement) : null;
+    const generatedUsername = await generateUniqueUsername(
+      nom,
+      telephone,
+      null,
+    );
+    const finalUsername = pseudonyme || generatedUsername;
 
-    // ✅ Gestion de la photo de profil
-    let photoProfil = "";
+    let photo_profil = "";
     if (req.file) {
-      photoProfil = req.file.filename;
+      photo_profil = req.file.filename;
     }
 
     const newUser = await User.create({
       nom,
       prenom,
       adresse,
+      description: normalizedRole === "MEMBRE" ? description.trim() : null,
       email,
+      username: finalUsername,
       password: hashedPassword,
       telephone,
       genre,
-      role,
-      mode_paiement: mode_paiement || "CASH",
+      role: normalizedRole,
+      mode_paiement_id: modePaiementId,
       frais_inscription,
       frais_inscription_payer: true,
-      gyms: adminGym,
-      enregistrerPar: req.user._id,
-      photoProfil,
+      enregistrer_par: req.user._id,
+      photo_profil,
     });
 
-    // 📧 Email de bienvenue
+    if (gyms && gyms.length > 0) {
+      await newUser.addGyms(gyms);
+    } else if (adminGym) {
+      await newUser.addGym(adminGym);
+    }
+
     const message =
-      `Bonjour ${prenom} ${nom},\n\n` +
+      `Bonjour ${pseudonyme || `${prenom || ""} ${nom || ""}`.trim()},\n\n` +
       `Votre compte a été créé sur notre plateforme.\n\n` +
       `Identifiant : ${telephone}\n` +
       `Mot de passe : ${passwordGenerated}\n\n` +
       `Bienvenue dans l'équipe !`;
 
-    await sendEmail(email, "Bienvenue sur la plateforme", message);
-
-    // Lier le user aux gyms
-    if (gyms && gyms.length > 0) {
-      await Gym.updateMany(
-        { _id: { $in: gyms } },
-        { $push: { users: newUser._id } }
-      );
+    if (email) {
+      await sendEmail(email, "Bienvenue sur la plateforme", message);
     }
 
     res
@@ -100,18 +165,24 @@ exports.createUser = async (req, res) => {
     });
   }
 };
-/**
- * ✅ Récupérer tous les utilisateurs (ADMIN)
- */
 
 exports.getUsers = async (req, res) => {
   try {
-    if (req.user.role !== "ADMIN") {
+    if (!["ADMIN", "MEMBRE_AUTHORIZE"].includes(req.user.role)) {
       return res.status(400).json({ message: "Accès refusé" });
     }
 
-    const user = await User.find().populate("gyms", "nom adresse telephone");
-    res.status(200).json(user);
+    const users = await User.findAll({
+      include: [
+        {
+          model: Gym,
+          as: "gyms",
+          attributes: ["nom", "adresse", "telephone"],
+          through: { attributes: [] },
+        },
+      ],
+    });
+    res.status(200).json(users);
   } catch (err) {
     res.status(500).json({
       message: "Erreur de récupération des utilisateurs",
@@ -120,15 +191,23 @@ exports.getUsers = async (req, res) => {
   }
 };
 
-/**
- * ✅ Récupérer un utilisateur par ID
- */
-
 exports.getUsersById = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id)
-      .populate("gyms", "nom adresse")
-      .populate("enregistrerPar", "nom prenom email");
+    const user = await User.findByPk(req.params.id, {
+      include: [
+        {
+          model: Gym,
+          as: "gyms",
+          attributes: ["nom", "adresse"],
+          through: { attributes: [] },
+        },
+        {
+          model: User,
+          as: "createur",
+          attributes: ["nom", "prenom", "email"],
+        },
+      ],
+    });
 
     if (!user)
       return res.status(404).json({ message: "Utilisateur non trouvé" });
@@ -141,18 +220,23 @@ exports.getUsersById = async (req, res) => {
   }
 };
 
-/**
- * ✅ Mettre à jour son propre profil
- */
-
 exports.updateUserProfil = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
+    const user = await User.findByPk(req.params.id);
     if (!user) {
       return res.status(404).json({ message: "Utilisateur non trouvé" });
     }
 
-    const { telephone, nom, prenom, adresse, email, password } = req.body;
+    const {
+      telephone,
+      nom,
+      prenom,
+      adresse,
+      email,
+      password,
+      mode_paiement,
+      username,
+    } = req.body;
 
     if (
       !telephone &&
@@ -161,11 +245,28 @@ exports.updateUserProfil = async (req, res) => {
       !prenom &&
       !adresse &&
       !password &&
+      !mode_paiement &&
+      !username &&
       !req.file
     ) {
       return res
         .status(400)
         .json({ message: "Aucune donnée à mettre à jour." });
+    }
+
+    if (username && username !== user.username) {
+      const existingUsername = await User.findOne({
+        where: {
+          username,
+          id: { [Op.ne]: user.id },
+        },
+      });
+      if (existingUsername) {
+        return res
+          .status(400)
+          .json({ message: "Ce username est déjà utilisé." });
+      }
+      user.username = username;
     }
 
     if (telephone) user.telephone = telephone;
@@ -174,15 +275,32 @@ exports.updateUserProfil = async (req, res) => {
     if (prenom) user.prenom = prenom;
     if (adresse) user.adresse = adresse;
     if (password) user.password = await bcrypt.hash(password, 10);
+    if (mode_paiement) {
+      const mode = await ModePaiement.findByPk(mode_paiement);
+      if (!mode) {
+        return res.status(400).json({ message: "Mode de paiement invalide." });
+      }
+      user.mode_paiement_id = mode_paiement;
+    }
 
-    // ✅ Mise à jour de la photo
+    if (!username && (nom || telephone)) {
+      const updatedNom = nom || user.nom;
+      const updatedTelephone = telephone || user.telephone;
+      user.username = await generateUniqueUsername(
+        updatedNom,
+        updatedTelephone,
+        user.id,
+      );
+    }
+
     if (req.file) {
-      user.photoProfil = req.file.filename;
+      user.photo_profil = req.file.filename;
     }
 
     await user.save();
 
-    const { password: _, ...safeUser } = user.toObject();
+    const safeUser = user.toJSON();
+    delete safeUser.password;
     res
       .status(200)
       .json({ message: "Profil mis à jour avec succès", user: safeUser });
@@ -193,9 +311,6 @@ exports.updateUserProfil = async (req, res) => {
       .json({ message: "Erreur mise à jour du profil", error: err.message });
   }
 };
-/**
- * ✅ Mettre à jour un utilisateur (ADMIN)
- */
 
 exports.updatUserByAdmin = async (req, res) => {
   try {
@@ -203,14 +318,24 @@ exports.updatUserByAdmin = async (req, res) => {
       return res.status(403).json({ message: "Accès refusé." });
     }
 
-    const user = await User.findById(req.params.id);
+    const user = await User.findByPk(req.params.id);
     if (!user) {
       return res.status(404).json({ message: "Utilisateur non trouvé" });
     }
 
-    const { telephone, nom, prenom, adresse, email, password, role } = req.body;
+    const {
+      telephone,
+      nom,
+      prenom,
+      adresse,
+      email,
+      password,
+      role,
+      mode_paiement,
+      gyms,
+      username,
+    } = req.body;
 
-    // Vérifier si au moins un champ est fourni
     if (
       !telephone &&
       !nom &&
@@ -219,6 +344,9 @@ exports.updatUserByAdmin = async (req, res) => {
       !adresse &&
       !password &&
       !role &&
+      !mode_paiement &&
+      !gyms &&
+      !username &&
       !req.file
     ) {
       return res
@@ -226,16 +354,15 @@ exports.updatUserByAdmin = async (req, res) => {
         .json({ message: "Aucune donnée à mettre à jour." });
     }
 
-    // Vérifier l'unicité de l'email et téléphone
     if (email && email !== user.email) {
-      const existingEmail = await User.findOne({ email });
+      const existingEmail = await User.findOne({ where: { email } });
       if (existingEmail) {
         return res.status(400).json({ message: "Cet email est déjà utilisé." });
       }
     }
 
     if (telephone && telephone !== user.telephone) {
-      const existingPhone = await User.findOne({ telephone });
+      const existingPhone = await User.findOne({ where: { telephone } });
       if (existingPhone) {
         return res
           .status(400)
@@ -243,28 +370,59 @@ exports.updatUserByAdmin = async (req, res) => {
       }
     }
 
-    // Mettre à jour les champs
+    if (username && username !== user.username) {
+      const existingUsername = await User.findOne({
+        where: {
+          username,
+          id: { [Op.ne]: user.id },
+        },
+      });
+      if (existingUsername) {
+        return res
+          .status(400)
+          .json({ message: "Ce username est déjà utilisé." });
+      }
+      user.username = username;
+    }
+
     if (telephone) user.telephone = telephone;
     if (nom) user.nom = nom;
     if (email) user.email = email;
     if (prenom) user.prenom = prenom;
     if (adresse) user.adresse = adresse;
     if (role) user.role = role;
-
-    // Hash du mot de passe si fourni
     if (password) {
       user.password = await bcrypt.hash(password, 10);
     }
+    if (mode_paiement) {
+      const mode = await ModePaiement.findByPk(mode_paiement);
+      if (!mode) {
+        return res.status(400).json({ message: "Mode de paiement invalide." });
+      }
+      user.mode_paiement_id = mode_paiement;
+    }
 
-    // Mise à jour de la photo
+    if (!username && (nom || telephone)) {
+      const updatedNom = nom || user.nom;
+      const updatedTelephone = telephone || user.telephone;
+      user.username = await generateUniqueUsername(
+        updatedNom,
+        updatedTelephone,
+        user.id,
+      );
+    }
+
     if (req.file) {
-      user.photoProfil = req.file.filename;
+      user.photo_profil = req.file.filename;
     }
 
     await user.save();
 
-    // Retourner l'utilisateur sans le mot de passe
-    const userWithoutPassword = user.toObject();
+    if (gyms) {
+      await user.setGyms(gyms);
+    }
+
+    const userWithoutPassword = user.toJSON();
     delete userWithoutPassword.password;
 
     res.status(200).json({
@@ -274,16 +432,10 @@ exports.updatUserByAdmin = async (req, res) => {
   } catch (err) {
     console.error("❌ Erreur updatUserByAdmin:", err);
 
-    if (err.name === "ValidationError") {
+    if (err.name === "SequelizeValidationError") {
       return res.status(400).json({
         message: "Données de validation invalides",
         error: err.message,
-      });
-    }
-
-    if (err.name === "CastError") {
-      return res.status(400).json({
-        message: "ID d'utilisateur invalide",
       });
     }
 
@@ -293,9 +445,6 @@ exports.updatUserByAdmin = async (req, res) => {
     });
   }
 };
-/**
- * ✅ Compter le nombre total de membres
- */
 
 exports.countMembres = async (req, res) => {
   try {
@@ -303,7 +452,16 @@ exports.countMembres = async (req, res) => {
       return res.status(401).json({ message: "Utilisateur non authentifié." });
     }
 
-    const currentUser = await User.findById(req.user._id).populate("gyms");
+    const currentUser = await User.findByPk(req.user._id, {
+      include: [
+        {
+          model: Gym,
+          as: "gyms",
+          attributes: ["id"],
+          through: { attributes: [] },
+        },
+      ],
+    });
 
     if (!currentUser || !currentUser.gyms || currentUser.gyms.length === 0) {
       return res.status(400).json({
@@ -311,10 +469,21 @@ exports.countMembres = async (req, res) => {
       });
     }
 
-    // Compter les membres qui appartiennent aux mêmes gyms que l'utilisateur connecté
-    const count = await User.countDocuments({
-      gyms: { $in: currentUser.gyms },
-      role: { $in: ["MEMBRE", "MEMBRE_AUTHORIZE"] }, // tu peux ajuster les rôles
+    const gymIds = currentUser.gyms.map((gym) => gym.id);
+    const count = await User.count({
+      where: {
+        role: { [Op.in]: ["MEMBRE", "MEMBRE_AUTHORIZE"] },
+      },
+      include: [
+        {
+          model: Gym,
+          as: "gyms",
+          where: { id: gymIds },
+          attributes: [],
+          through: { attributes: [] },
+        },
+      ],
+      distinct: true,
     });
 
     res.status(200).json({ totalMembres: count });
@@ -328,7 +497,6 @@ exports.countMembres = async (req, res) => {
 
 exports.getMe = async (req, res) => {
   try {
-    // Récupérer le token depuis l'en-tête Authorization
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({ message: "Token manquant ou invalide" });
@@ -337,7 +505,17 @@ exports.getMe = async (req, res) => {
     const token = authHeader.split(" ")[1];
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    const user = await User.findById(decoded.id).select("-password"); // exclure le mot de passe
+    const user = await User.findByPk(decoded.id, {
+      attributes: { exclude: ["password"] },
+      include: [
+        {
+          model: Gym,
+          as: "gyms",
+          attributes: ["id", "nom", "adresse", "telephone"],
+          through: { attributes: [] },
+        },
+      ],
+    });
 
     if (!user) {
       return res.status(404).json({ message: "Utilisateur non trouvé" });
@@ -354,9 +532,10 @@ exports.deleteMembre = async (req, res) => {
   try {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès reservé à l'admin" });
-    const deleteUser = await User.findByIdAndDelete(req.params.id);
-    if (!deleteUser)
-      return res.status(500).json({ message: "Membre introuvable" });
+
+    const deleted = await User.destroy({ where: { id: req.params.id } });
+    if (!deleted)
+      return res.status(404).json({ message: "Membre introuvable" });
     res.status(200).json({ message: "Membre supprimé" });
   } catch (err) {
     console.error("DeleteMembre:", err);

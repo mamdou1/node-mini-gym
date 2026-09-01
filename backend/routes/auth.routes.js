@@ -12,6 +12,7 @@ const {
   createGymWithAdmin,
 } = require("../controllers/auth.controller");
 const { verifyToken } = require("../middlewares/auth.middleware");
+const { getMe } = require("../controllers/user.controller");
 //const {authorizeRoles} = require("../middlewares/role.middleware")
 
 const router = express.Router();
@@ -24,6 +25,6 @@ router.post("/refresh", refresh);
 router.post("/forgot-password", forgotPassword);
 router.post("/verify-reset-password", verifyToken, verifyAndReset);
 router.post("/change-forgot-password", verifyToken, updatePassword);
-router.post("/change-password", changerPassword);
-router.get("/me", verifyToken);
+router.post("/change-password", verifyToken, changerPassword);
+router.get("/me", verifyToken, getMe);
 module.exports = router;

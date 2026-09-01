@@ -1,45 +1,102 @@
-const mongoose = require("mongoose");
+// models/Abonnement.js
+module.exports = (sequelize, DataTypes) => {
+  const Abonnement = sequelize.define(
+    "Abonnement",
+    {
+      date_debut: {
+        type: DataTypes.DATE,
+        allowNull: false,
+      },
+      date_fin: {
+        type: DataTypes.DATE,
+        allowNull: false,
+      },
+      date_rappel_fin: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
+      nombre_mois: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        validate: {
+          min: 1,
+        },
+      },
+      date_pause: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
+      prix_abonnement: {
+        type: DataTypes.FLOAT,
+        allowNull: false,
+        validate: {
+          min: 0,
+        },
+      },
+      date_resiliation: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
 
-const AbonnementSchema = new mongoose.Schema(
-  {
-    date_debut: { type: Date, required: true },
-    date_fin: { type: Date, required: true },
-    date_rappel_fin: { type: Date },
-    nombre_mois: { type: Number, required: true, min: 1 },
-    date_pause: { type: Date },
-    prix_abonnement: { type: Number, required: true, min: 0 },
-    date_resiliation: { type: Date },
+      status_abonnement: {
+        type: DataTypes.ENUM(
+          "EN_COURS",
+          "EXPIRE",
+          "BIENTOT_EXPIRER",
+          "PAUSE",
+          "RESILIE",
+        ),
+        defaultValue: "EN_COURS",
+      },
 
-    status_abonnement: {
-      type: String,
-      enum: ["EN_COURS", "EXPIRE", "BIENTOT_EXPIRER", "PAUSE", "RESILIE"],
-      default: "EN_COURS",
+      mode_paiement_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      membre_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      admin_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      gym_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
     },
-
-    mode_paiement: {
-      type: String,
-      enum: ["CASH", "ORANGE_MONEY", "MOOV_MONEY", "WAVE", "SAMA_MONEY"],
-      default: "CASH",
+    {
+      tableName: "abonnements",
+      timestamps: true,
+      underscored: true,
     },
+  );
 
-    membre: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
-    admin: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
+  Abonnement.associate = (models) => {
+    Abonnement.belongsTo(models.User, {
+      foreignKey: "membre_id",
+      as: "membre",
+    });
 
-    gym: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Gym",
-      required: true,
-    },
-  },
-  { timestamps: true }
-);
+    Abonnement.belongsTo(models.User, {
+      foreignKey: "admin_id",
+      as: "admin",
+    });
 
-module.exports = mongoose.model("Abonnement", AbonnementSchema);
+    Abonnement.belongsTo(models.Gym, {
+      foreignKey: "gym_id",
+      as: "gym",
+    });
+
+    Abonnement.belongsTo(models.ModePaiement, {
+      foreignKey: "mode_paiement_id",
+      as: "mode_paiement",
+    });
+  };
+
+  return Abonnement;
+};

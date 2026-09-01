@@ -1,10 +1,40 @@
-const mongoose = require("mongoose");
+// models/ModePaiement.js
+module.exports = (sequelize, DataTypes) => {
+  const ModePaiement = sequelize.define(
+    "ModePaiement",
+    {
+      nom: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        unique: true,
+      },
+    },
+    {
+      tableName: "mode_paiements",
+      timestamps: true,
+      underscored: true,
+    },
+  );
 
-const ModePaiementSchema = new mongoose.Schema(
-  {
-    nom: { type: String, required: true, unique: true },
-  },
-  { timestamps: true }
-);
+  ModePaiement.associate = (models) => {
+    ModePaiement.hasMany(models.Depense, {
+      foreignKey: "mode_paiement_id",
+      as: "depenses",
+    });
+    ModePaiement.hasMany(models.Cotisation, {
+      foreignKey: "mode_paiement_id",
+      as: "cotisations",
+    });
+    ModePaiement.hasMany(models.Abonnement, {
+      foreignKey: "mode_paiement_id",
+      as: "abonnements",
+    });
 
-module.exports = mongoose.model("ModePaiement", ModePaiementSchema);
+    ModePaiement.hasMany(models.Revenu, {
+      foreignKey: "mode_paiement_id",
+      as: "revenus",
+    });
+  };
+
+  return ModePaiement;
+};

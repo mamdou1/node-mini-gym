@@ -16,7 +16,7 @@ router.get("/revenu-total", verifyToken, revenuController.RevenuTotal);
 router.get(
   "/",
   verifyToken,
-  authorizeRoles("ADMIN", "RECEPTIONNISTE"),
+  authorizeRoles("ADMIN", "MEMBRE_AUTHORIZE"),
   revenuController.getAllRevenus
 );
 router.get("/:id", verifyToken, revenuController.getRevenuById);

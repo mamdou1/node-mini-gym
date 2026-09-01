@@ -25,7 +25,7 @@ router.post(
 router.get(
   "/",
   verifyToken,
-  authorizeRoles("ADMIN", "RECEPTIONNISTE"),
+  authorizeRoles("ADMIN", "MEMBRE_AUTHORIZE"),
   getUsers
 );
 router.get("/totalMembre", verifyToken, authorizeRoles("ADMIN"), countMembres);

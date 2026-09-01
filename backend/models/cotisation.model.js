@@ -1,44 +1,85 @@
-const mongoose = require("mongoose");
+// models/Cotisation.js
+module.exports = (sequelize, DataTypes) => {
+  const Cotisation = sequelize.define(
+    "Cotisation",
+    {
+      titre: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      date_debut: {
+        type: DataTypes.DATE,
+        allowNull: false,
+      },
+      date_fin: {
+        type: DataTypes.DATE,
+        allowNull: false,
+      },
+      montant: {
+        type: DataTypes.FLOAT,
+        allowNull: false,
+      },
+      montant_total: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+      },
+      date_payer: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
 
-const CotisationSchema = new mongoose.Schema(
-  {
-    titre: { type: String, required: true },
-    date_debut: { type: Date, required: true },
-    date_fin: { type: Date, required: true },
-    montant: { type: Number, required: true },
-    montant_total: { type: Number },
-    date_payer: { type: Date },
+      status: {
+        type: DataTypes.ENUM("PAYER", "NON_PAYER"),
+        defaultValue: "NON_PAYER",
+      },
 
-    status: {
-      type: String,
-      enum: ["PAYER", "NON_PAYER"],
-      default: "NON_PAYER",
+      membre_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      admin_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      gym_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+      mode_paiement_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
     },
-
-    membre: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
+    {
+      tableName: "cotisations",
+      timestamps: true,
+      underscored: true,
     },
-    admin: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
+  );
 
-    gym: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Gym",
-      required: true,
-    },
+  Cotisation.associate = (models) => {
+    Cotisation.belongsTo(models.User, {
+      foreignKey: "membre_id",
+      as: "membre",
+    });
 
-    mode_paiement: {
-      type: String,
-      enum: ["CASH", "ORANGE_MONEY", "MOOV_MONEY", "WAVE", "SAMA_MONEY"],
-      default: "CASH",
-    },
-  },
-  { timestamps: true }
-);
+    Cotisation.belongsTo(models.User, {
+      foreignKey: "admin_id",
+      as: "admin",
+    });
 
-module.exports = mongoose.model("Cotisation", CotisationSchema);
+    Cotisation.belongsTo(models.Gym, {
+      foreignKey: "gym_id",
+      as: "gym",
+    });
+
+    Cotisation.belongsTo(models.ModePaiement, {
+      foreignKey: "mode_paiement_id",
+      as: "mode_paiement",
+    });
+  };
+
+  return Cotisation;
+};

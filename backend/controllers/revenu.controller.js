@@ -1,14 +1,5 @@
-/**
- * controllers/revenu.controller.js
- *
- * Gestion des autres revenus
- * - CRUD complet
- * - Notification lors de la création
- */
-
-const Revenu = require("../models/revenu.model");
-const createNotification =
-  require("./notification.controller").createNotification;
+const { Revenu, ModePaiement, User, Gym } = require("../models");
+const { createNotification } = require("./notification.controller");
 
 exports.createRevenu = async (req, res) => {
   try {
@@ -18,15 +9,22 @@ exports.createRevenu = async (req, res) => {
     const { titre, mode_paiement, description, montant } = req.body;
     if (!titre || !mode_paiement || !montant)
       return res.status(400).json({ message: "Champs requis manquants." });
+
+    const modePaiementExiste = await ModePaiement.findByPk(mode_paiement);
+    if (!modePaiementExiste)
+      return res.status(400).json({ message: "Mode de paiement invalide." });
+
     const adminGym = req.user.gyms?.[0];
+    if (!adminGym)
+      return res.status(400).json({ message: "Aucun gym lié à cet admin." });
 
     const revenu = await Revenu.create({
       titre,
       description,
       montant,
-      mode_paiement: "CASH",
-      enregistrerPar: req.user._id,
-      gym: adminGym,
+      mode_paiement_id: mode_paiement,
+      enregistrer_par: req.user._id,
+      gym_id: adminGym,
     });
 
     await createNotification({
@@ -49,12 +47,28 @@ exports.createRevenu = async (req, res) => {
 
 exports.getAllRevenus = async (req, res) => {
   try {
-    if (!["ADMIN", "RECEPTIONNISTE"].includes(req.user.role))
+    if (!["ADMIN", "MEMBRE_AUTHORIZE"].includes(req.user.role))
       return res.status(403).json({ message: "Accès refusé." });
 
-    const revenus = await Revenu.find()
-      .populate("enregistrerPar", "nom prenom email")
-      .populate("gym", "nom adresse");
+    const revenus = await Revenu.findAll({
+      include: [
+        {
+          model: User,
+          as: "enregistreur",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+        {
+          model: ModePaiement,
+          as: "mode_paiement",
+          attributes: ["nom"],
+        },
+      ],
+    });
 
     res.status(200).json(revenus);
   } catch (error) {
@@ -67,9 +81,25 @@ exports.getAllRevenus = async (req, res) => {
 
 exports.getRevenuById = async (req, res) => {
   try {
-    const revenu = await Revenu.findById(req.params.id)
-      .populate("enregistrerPar", "nom prenom email")
-      .populate("gym", "nom adresse");
+    const revenu = await Revenu.findByPk(req.params.id, {
+      include: [
+        {
+          model: User,
+          as: "enregistreur",
+          attributes: ["nom", "prenom", "email"],
+        },
+        {
+          model: Gym,
+          as: "gym",
+          attributes: ["nom", "adresse"],
+        },
+        {
+          model: ModePaiement,
+          as: "mode_paiement",
+          attributes: ["nom"],
+        },
+      ],
+    });
 
     if (!revenu)
       return res.status(404).json({ message: "Revenu introuvable." });
@@ -88,12 +118,22 @@ exports.updateRevenu = async (req, res) => {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès refusé." });
 
-    const revenu = await Revenu.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-    });
+    const { mode_paiement, titre, description, montant } = req.body;
+    const revenu = await Revenu.findByPk(req.params.id);
     if (!revenu)
       return res.status(404).json({ message: "Revenu introuvable." });
 
+    if (mode_paiement) {
+      const modePaiementExiste = await ModePaiement.findByPk(mode_paiement);
+      if (!modePaiementExiste)
+        return res.status(400).json({ message: "Mode de paiement invalide." });
+      revenu.mode_paiement_id = mode_paiement;
+    }
+    if (titre) revenu.titre = titre;
+    if (description) revenu.description = description;
+    if (montant) revenu.montant = montant;
+
+    await revenu.save();
     res.status(200).json({ message: "Revenu mis à jour", revenu });
   } catch (error) {
     console.error("updateRevenu:", error);
@@ -108,8 +148,8 @@ exports.deleteRevenu = async (req, res) => {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès refusé." });
 
-    const revenu = await Revenu.findByIdAndDelete(req.params.id);
-    if (!revenu)
+    const deleted = await Revenu.destroy({ where: { id: req.params.id } });
+    if (!deleted)
       return res.status(404).json({ message: "Revenu introuvable." });
 
     res.status(200).json({ message: "Revenu supprimé." });
@@ -123,11 +163,8 @@ exports.deleteRevenu = async (req, res) => {
 
 exports.RevenuTotal = async (req, res) => {
   try {
-    const result = await Revenu.aggregate([
-      { $group: { _id: null, total: { $sum: "$montant" } } },
-    ]);
-    const totalRevenu = result[0]?.total || 0;
-    res.status(200).json({ totalRevenu });
+    const totalRevenu = await Revenu.sum("montant");
+    res.status(200).json({ totalRevenu: totalRevenu || 0 });
   } catch (err) {
     res
       .status(500)

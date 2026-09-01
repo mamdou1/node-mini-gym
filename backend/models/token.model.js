@@ -1,14 +1,30 @@
-const mongoose = require("mongoose");
-
-const tokenSchema = new mongoose.Schema(
-  {
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-    token: {
-      type: String,
-      required: true,
+// models/Token.js
+module.exports = (sequelize, DataTypes) => {
+  const Token = sequelize.define(
+    "Token",
+    {
+      token: {
+        type: DataTypes.TEXT,
+        allowNull: false,
+      },
+      user_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
     },
-  },
-  { timestamps: true }
-);
+    {
+      tableName: "tokens",
+      timestamps: true,
+      underscored: true,
+    },
+  );
 
-module.exports = mongoose.model("Token", tokenSchema);
+  Token.associate = (models) => {
+    Token.belongsTo(models.User, {
+      foreignKey: "user_id",
+      as: "user",
+    });
+  };
+
+  return Token;
+};

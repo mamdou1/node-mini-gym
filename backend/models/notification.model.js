@@ -1,31 +1,68 @@
-const mongoose = require("mongoose");
+// models/Notification.js
+module.exports = (sequelize, DataTypes) => {
+  const Notification = sequelize.define(
+    "Notification",
+    {
+      titre: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      contenu: {
+        type: DataTypes.TEXT,
+        allowNull: false,
+      },
+      date_envoi: {
+        type: DataTypes.DATE,
+        defaultValue: DataTypes.NOW,
+      },
+      est_lu: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+      },
+      context: {
+        type: DataTypes.STRING,
+        allowNull: true,
+      },
 
-const NotificationSchema = new mongoose.Schema(
-  {
-    titre: { type: String, required: true },
-    contenu: { type: String, required: true },
-    date_envoi: { type: Date, default: Date.now },
-    estLu: { type: Boolean, default: false },
-    context: { type: String },
+      type_notification: {
+        type: DataTypes.ENUM(
+          "ABONNEMENT",
+          "INSCRIPTION",
+          "COTISATION",
+          "DEPENSE",
+          "REVENU",
+        ),
+        allowNull: false,
+      },
 
-    type_notification: {
-      type: String,
-      enum: ["ABONNEMENT", "INSCRIPTION", "COTISATION", "DEPENSE", "REVENU"],
-      required: true,
+      destinataire_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      gym_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
     },
-
-    destinataire: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
+    {
+      tableName: "notifications",
+      timestamps: true,
+      underscored: true,
     },
+  );
 
-    gym: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Gym",
-    },
-  },
-  { timestamps: true }
-);
+  Notification.associate = (models) => {
+    Notification.belongsTo(models.User, {
+      foreignKey: "destinataire_id",
+      as: "destinataire",
+    });
 
-module.exports = mongoose.model("Notification", NotificationSchema);
+    Notification.belongsTo(models.Gym, {
+      foreignKey: "gym_id",
+      as: "gym",
+    });
+  };
+
+  return Notification;
+};

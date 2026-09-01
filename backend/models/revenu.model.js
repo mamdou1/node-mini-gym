@@ -1,32 +1,59 @@
-const mongoose = require("mongoose");
+// models/Revenu.js
+module.exports = (sequelize, DataTypes) => {
+  const Revenu = sequelize.define(
+    "Revenu",
+    {
+      titre: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      description: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      montant: {
+        type: DataTypes.FLOAT,
+        allowNull: false,
+      },
 
-const RevenuSchema = new mongoose.Schema(
-  {
-    titre: { type: String, required: true },
-    description: { type: String },
-    montant: { type: Number, required: true },
+      enregistrer_par: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
 
-    enregistrerPar: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
+      gym_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
+
+      mode_paiement_id: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+      },
     },
-
-    gym: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Gym",
-      required: true,
+    {
+      tableName: "revenus",
+      timestamps: true,
+      underscored: true,
     },
+  );
 
-    mode_paiement: {
-      type: String,
-      enum: ["CASH", "ORANGE_MONEY", "MOOV_MONEY", "WAVE", "SAMA_MONEY"],
-      default: "CASH",
-    },
-  },
-  { timestamps: true }
-);
+  Revenu.associate = (models) => {
+    Revenu.belongsTo(models.User, {
+      foreignKey: "enregistrer_par",
+      as: "enregistreur",
+    });
 
-module.exports = mongoose.model("Revenu", RevenuSchema);
+    Revenu.belongsTo(models.Gym, {
+      foreignKey: "gym_id",
+      as: "gym",
+    });
 
+    Revenu.belongsTo(models.ModePaiement, {
+      foreignKey: "mode_paiement_id",
+      as: "mode_paiement",
+    });
+  };
 
+  return Revenu;
+};
