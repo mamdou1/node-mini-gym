@@ -62,4 +62,9 @@ class ApiEndpoints {
   // Notification
   static const String notifications = '$baseUrl/notification';
   static String notificationRead(int id) => '$baseUrl/notification/read/$id';
+
+  // Corbeille
+  static const String trash = '$baseUrl/trash';
+  static String restoreTrash(int id) => '$baseUrl/trash/$id/restore';
+  static String deleteTrashForever(int id) => '$baseUrl/trash/$id';
 }

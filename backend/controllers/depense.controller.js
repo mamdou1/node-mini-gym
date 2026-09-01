@@ -1,5 +1,6 @@
 const { Depense, ModePaiement, Type, User, Gym } = require("../models");
 const { createNotification } = require("./notification.controller");
+const { moveToTrash } = require("../utils/trash.utils");
 
 /**
  * Créer une dépense (ADMIN)
@@ -245,13 +246,17 @@ exports.deleteDepense = async (req, res) => {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès refusé." });
 
-    const deleted = await Depense.destroy({
-      where: { id: req.params.id },
+    const deleted = await moveToTrash({
+      model: Depense,
+      type: "DEPENSE",
+      id: req.params.id,
+      deletedBy: req.user._id,
+      label: (item) => `Dépense de ${item.montant} FCFA`,
     });
     if (!deleted)
       return res.status(404).json({ message: "Dépense introuvable." });
 
-    res.status(200).json({ message: "Dépense supprimée." });
+    res.status(200).json({ message: "Dépense déplacée dans la corbeille." });
   } catch (error) {
     console.error("deleteDepense:", error);
     res

@@ -1,4 +1,5 @@
 const { Gym, User } = require("../models");
+const { moveToTrash } = require("../utils/trash.utils");
 
 /**
  * ✅ Créer un gym (ADMIN uniquement)
@@ -115,11 +116,15 @@ exports.deleteGym = async (req, res) => {
         .json({ message: "Seul un admin peut supprimer une salle." });
     }
 
-    const gym = await Gym.findByPk(req.params.id);
+    const gym = await moveToTrash({
+      model: Gym,
+      type: "GYM",
+      id: req.params.id,
+      deletedBy: req.user._id,
+      label: (item) => item.nom,
+    });
     if (!gym) return res.status(404).json({ message: "Salle non trouvée" });
-
-    await gym.destroy();
-    res.status(200).json({ message: "Salle supprimée avec succès" });
+    res.status(200).json({ message: "Salle déplacée dans la corbeille" });
   } catch (error) {
     res.status(500).json({
       message: "Erreur lors de la suppression de la salle",

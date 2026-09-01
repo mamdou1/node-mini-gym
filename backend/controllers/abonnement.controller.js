@@ -1,5 +1,6 @@
 const { User, Abonnement, Gym, ModePaiement } = require("../models");
 const { createNotification } = require("./notification.controller");
+const { moveToTrash } = require("../utils/trash.utils");
 
 function addMonths(originalDate, months) {
   const date = new Date(originalDate);
@@ -406,13 +407,17 @@ exports.deleteAbonnement = async (req, res) => {
       });
     }
 
-    const deleted = await Abonnement.destroy({
-      where: { id: req.params.id },
+    const deleted = await moveToTrash({
+      model: Abonnement,
+      type: "ABONNEMENT",
+      id: req.params.id,
+      deletedBy: req.user._id,
+      label: (item) => `Abonnement #${item.id}`,
     });
     if (!deleted)
       return res.status(404).json({ message: "Abonnement non trouvé." });
 
-    res.status(200).json({ message: "Abonnement supprimé." });
+    res.status(200).json({ message: "Abonnement déplacé dans la corbeille." });
   } catch (error) {
     console.error("deleteAbonnement:", error);
     res

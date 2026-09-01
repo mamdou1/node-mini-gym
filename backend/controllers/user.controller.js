@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const { Op } = require("sequelize");
 const { User, Gym, ModePaiement } = require("../models");
 const { sendEmail } = require("../utils/email.utils");
+const { moveToTrash } = require("../utils/trash.utils");
 
 async function getDefaultModePaiementId() {
   let mode = await ModePaiement.findOne({ where: { nom: "CASH" } });
@@ -591,10 +592,17 @@ exports.deleteMembre = async (req, res) => {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès reservé à l'admin" });
 
-    const deleted = await User.destroy({ where: { id: req.params.id } });
+    const deleted = await moveToTrash({
+      model: User,
+      type: "USER",
+      id: req.params.id,
+      deletedBy: req.user._id,
+      label: (user) =>
+        user.username || `${user.prenom || ""} ${user.nom || ""}`.trim(),
+    });
     if (!deleted)
       return res.status(404).json({ message: "Membre introuvable" });
-    res.status(200).json({ message: "Membre supprimé" });
+    res.status(200).json({ message: "Membre déplacé dans la corbeille" });
   } catch (err) {
     console.error("DeleteMembre:", err);
 

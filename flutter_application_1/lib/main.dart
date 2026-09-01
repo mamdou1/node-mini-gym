@@ -17,6 +17,7 @@ import 'Depense/DepensePage.dart';
 import 'Depense/DepenseForm.dart';
 import 'Notification/NotificationPage.dart';
 import 'Finance/FinancePage.dart';
+import 'Trash/TrashPage.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -82,6 +83,7 @@ class MyApp extends StatelessWidget {
         '/depense-form': (context) => const DepenseForm(),
         '/notifications': (context) => const NotificationPage(),
         '/finance': (context) => const FinancePage(),
+        '/trash': (context) => const TrashPage(),
       },
     );
   }

@@ -17,6 +17,7 @@ db.Notification = require("./Notification.model")(sequelize, DataTypes);
 db.Depense = require("./Depense.model")(sequelize, DataTypes);
 db.Cotisation = require("./Cotisation.model")(sequelize, DataTypes);
 db.Abonnement = require("./Abonnement.model")(sequelize, DataTypes);
+db.Trash = require("./Trash.model")(sequelize, DataTypes);
 
 // =====================
 // 🔹 TABLE DE JOINTURE USER <-> GYM

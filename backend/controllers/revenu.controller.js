@@ -1,5 +1,6 @@
 const { Revenu, ModePaiement, User, Gym } = require("../models");
 const { createNotification } = require("./notification.controller");
+const { moveToTrash } = require("../utils/trash.utils");
 
 exports.createRevenu = async (req, res) => {
   try {
@@ -148,11 +149,17 @@ exports.deleteRevenu = async (req, res) => {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès refusé." });
 
-    const deleted = await Revenu.destroy({ where: { id: req.params.id } });
+    const deleted = await moveToTrash({
+      model: Revenu,
+      type: "REVENU",
+      id: req.params.id,
+      deletedBy: req.user._id,
+      label: (item) => item.titre || `Revenu de ${item.montant} FCFA`,
+    });
     if (!deleted)
       return res.status(404).json({ message: "Revenu introuvable." });
 
-    res.status(200).json({ message: "Revenu supprimé." });
+    res.status(200).json({ message: "Revenu déplacé dans la corbeille." });
   } catch (error) {
     console.error("deleteRevenu:", error);
     res

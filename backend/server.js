@@ -29,6 +29,7 @@ app.use("/api/revenu", require("./routes/revenu.routes"));
 app.use("/api/notification", require("./routes/notification.routes"));
 app.use("/api/mode-paiement", require("./routes/modePaiement.routes.js"));
 app.use("/api/type", require("./routes/type.routes.js"));
+app.use("/api/trash", require("./routes/trash.routes.js"));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 // Middleware pour gérer les erreurs 404
@@ -40,6 +41,7 @@ async function startServer(port = Number(process.env.PORT ?? 5000)) {
   await sequelize.authenticate();
   console.log("✅ Connexion avec la base MySQL mini_gym réussie");
   await sequelize.query("SHOW TABLES");
+  await require("./models").Trash.sync();
 
   const cronTask = abonnementCronJob();
   const server = await new Promise((resolve, reject) => {

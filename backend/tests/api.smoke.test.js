@@ -31,6 +31,7 @@ test("les routes privées existent et exigent un token", async () => {
     "/gym",
     "/type",
     "/mode-paiement",
+    "/trash",
   ];
 
   for (const path of paths) {

@@ -1,4 +1,5 @@
 const { Notification, User, Gym } = require("../models");
+const { moveToTrash } = require("../utils/trash.utils");
 
 /**
  * Utilitaire pour créer une notification
@@ -132,13 +133,19 @@ exports.deleteNotification = async (req, res) => {
     if (req.user.role !== "ADMIN")
       return res.status(403).json({ message: "Accès refusé." });
 
-    const deleted = await Notification.destroy({
-      where: { id: req.params.id },
+    const deleted = await moveToTrash({
+      model: Notification,
+      type: "NOTIFICATION",
+      id: req.params.id,
+      deletedBy: req.user._id,
+      label: (item) => item.titre || `Notification #${item.id}`,
     });
     if (!deleted)
       return res.status(400).json({ message: "Notification introuvable" });
 
-    res.status(200).json({ message: "Notification supprimée" });
+    res.status(200).json({
+      message: "Notification déplacée dans la corbeille",
+    });
   } catch (err) {
     console.error("deleteNotification:", err);
     res.status(500).json({

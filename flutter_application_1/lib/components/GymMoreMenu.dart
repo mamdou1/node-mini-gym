@@ -31,6 +31,8 @@ class GymMoreMenu extends StatelessWidget {
               const SnackBar(content: Text('Impossible de charger le profil')),
             );
           }
+        } else if (value == 'trash') {
+          await Navigator.pushNamed(context, '/trash');
         } else if (value == 'change_password') {
           await Navigator.pushNamed(context, '/change-password');
         } else if (value == 'logout') {
@@ -45,6 +47,13 @@ class GymMoreMenu extends StatelessWidget {
           child: ListTile(
             leading: Icon(Icons.person_outline),
             title: Text('Modifier mon profil'),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'trash',
+          child: ListTile(
+            leading: Icon(Icons.delete_outline),
+            title: Text('Corbeille'),
           ),
         ),
         PopupMenuItem(
